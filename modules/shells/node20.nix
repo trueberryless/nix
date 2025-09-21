@@ -13,5 +13,7 @@ in pkgs.runCommand "dev-node20" {
 } ''
   mkdir -p $out/bin/
   ln -s ${pkgs.zsh}/bin/zsh $out/bin/dev-node20
-  wrapProgram $out/bin/dev-node20 --prefix PATH : ${pkgs.lib.makeBinPath packages}
+  wrapProgram $out/bin/dev-node20 \
+    --prefix PATH : ${pkgs.lib.makeBinPath packages} \
+    --set DEV_SHELL node20
 '')
