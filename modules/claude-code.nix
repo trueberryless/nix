@@ -1,43 +1,52 @@
+# Claude Code may do anything locally but nothing online: its shell commands run in
+# the macOS sandbox and can't reach any credential, so pushes, API writes and
+# publishes fail. Reading the web still works. See dotfiles/claude/README.md.
 { pkgs, lib, username, ... }:
-###################################################################################
-#
-#  Claude Code runs every git and gh command as trueberryless-bot
-#
-#  The env block lives in Claude Code's managed settings, which the CLI and the
-#  desktop app read on every session and which user/project settings cannot
-#  override. Your own terminal is untouched. A PreToolUse hook in the same file
-#  stops the bot from writing to GitHub repositories that are not mine.
-#
-###################################################################################
 let
   home = "/Users/${username}";
 
-  botName = "trueberryless-bot";
-  botEmail = "324652437+trueberryless-bot@users.noreply.github.com";
-  botSigningKey = "${home}/.ssh/github-bot.pub";
-  # Classic PAT of the bot account (see README)
-  botToken = "${home}/.config/github-bot/token";
-  # gh config dir holding only the bot account, generated from botToken below
-  botGhConfigDir = "${home}/.config/github-bot/gh";
+  # A fine-grained GitHub token that can only read. git and gh in Claude's shell use
+  # it instead of my own login.
+  readonlyToken = "${home}/.config/github-readonly/token";
+  readonlyGhConfig = "${home}/.cache/claude-gh";
 
-  # Passed via GIT_CONFIG_{COUNT,KEY_n,VALUE_n}: this is git's highest-priority
-  # scope, so it wins over ~/.gitconfig, includeIf blocks and repo-local config
+  claudeConfig = "${home}/.config/nix/dotfiles/claude";
+
+  credentialFiles = [
+    "~/.config/gh"
+    "~/.docker/config.json"
+    "~/.git-credentials"
+    "~/.netrc"
+    "~/.npmrc"
+    "~/.ssh"
+    "~/Library/Application Support/Firefox"
+    "~/Library/Application Support/Google/Chrome"
+    "~/Library/Application Support/zen"
+    "~/Library/Cookies"
+    "~/Library/Keychains"
+    "~/Library/Preferences/.wrangler"
+    "~/Library/Preferences/netlify"
+  ];
+
+  credentialEnvVars = [
+    "CLOUDFLARE_API_TOKEN"
+    "GH_TOKEN"
+    "GITHUB_TOKEN"
+    "NETLIFY_AUTH_TOKEN"
+    "NODE_AUTH_TOKEN"
+    "NPM_TOKEN"
+    "SSH_AUTH_SOCK"
+  ];
+
+  # Passed as GIT_CONFIG_{COUNT,KEY_n,VALUE_n}. SSH can't leave the sandbox, so
+  # GitHub's SSH remotes fetch over HTTPS with the read-only token.
   gitConfig = [
-    [ "user.name" botName ]
-    [ "user.email" botEmail ]
-    [ "user.signingkey" botSigningKey ]
-    [ "gpg.format" "ssh" ]
-    [ "commit.gpgsign" "true" ]
-    [ "tag.gpgsign" "true" ]
-    # Drop the keychain helper for GitHub only, then answer with the bot token
-    [ "credential.https://github.com.helper" "" ]
+    [ "credential.helper" "" ]
     [
       "credential.https://github.com.helper"
-      "!f() { test \"$1\" = get && printf 'username=${botName}\\npassword=%s\\n' \"$(cat ${botToken})\"; }; f"
+      "!f() { test \"$1\" = get && printf 'username=x-access-token\\npassword=%s\\n' \"$(cat ${readonlyToken})\"; }; f"
     ]
-    # SSH remotes would authenticate with ~/.ssh/github (the human account)
     [ "url.https://github.com/.insteadOf" "git@github.com:" ]
-    [ "url.https://github.com/.insteadOf" "ssh://git@github.com/" ]
   ];
 
   gitEnv =
@@ -51,81 +60,169 @@ let
       )
     );
 
-  # Denies pushes, commits, PRs, comments and other GitHub writes to repositories
-  # outside trueberryless/..., even though the bot account could make them
-  guardGithubWrites = pkgs.writeShellApplication {
-    name = "claude-guard-github-writes";
-    runtimeInputs = with pkgs; [
-      gh
-      git
-      jujutsu
-      python3
-    ];
-    text = ''exec python3 ${../dotfiles/claude/hooks/guard-github-writes.py} "$@"'';
-  };
-
-  managedSettings = pkgs.writeText "claude-code-github-bot.json" (
+  managedSettings = pkgs.writeText "claude-code-local-only.json" (
     builtins.toJSON {
       env = gitEnv // {
-        GH_CONFIG_DIR = botGhConfigDir;
-        # An inherited token would take precedence over the bot's hosts.yml
-        GH_TOKEN = "";
-        GITHUB_TOKEN = "";
+        GH_CONFIG_DIR = readonlyGhConfig;
+        GIT_TERMINAL_PROMPT = "0";
+        # Go tools like gh verify TLS through macOS, which the sandbox blocks
+        SSL_CERT_FILE = "/etc/ssl/certs/ca-certificates.crt";
       };
-      # No "Co-Authored-By: Claude" trailer or "Generated with Claude Code" line
+
       attribution = {
         commit = "";
         pr = "";
       };
-      # Legacy key, still read by older Claude Code versions
       includeCoAuthoredBy = false;
-      hooks.PreToolUse = [
-        {
-          matcher = "Bash";
-          hooks = [
-            {
-              type = "command";
-              command = lib.getExe guardGithubWrites;
-            }
+
+      sandbox = {
+        enabled = true;
+        failIfUnavailable = true;
+        allowUnsandboxedCommands = false;
+        autoAllowBashIfSandboxed = true;
+
+        credentials = {
+          files = map (path: { inherit path; mode = "deny"; }) credentialFiles;
+          envVars = map (name: { inherit name; mode = "deny"; }) credentialEnvVars;
+        };
+
+        filesystem.allowWrite = [
+          "~/.bun"
+          "~/.cache"
+          "~/.config/nix"
+          "~/.local/share/uv"
+          "~/.npm"
+          "~/Library/Caches"
+          "~/Library/pnpm"
+          "~/go"
+          "~/repos"
+        ];
+
+        network = {
+          allowLocalBinding = true;
+          allowUnixSockets = [
+            "/nix/var/nix/daemon-socket/socket"
+            "${home}/.local/state/ssh-signing/agent.sock"
           ];
-        }
-      ];
+          # Any host over HTTPS, nothing else: no SSH anywhere, whatever key the
+          # signing agent holds. Other ports fail instead of asking.
+          strictAllowlist = true;
+          allowedDomains = [ "*:443" ];
+        };
+      };
+
+      permissions = {
+        disableBypassPermissionsMode = "disable";
+        deny = [
+          # Built-in tools run outside the sandbox
+          "Read(~/.config/gh/**)"
+          "Read(~/.docker/config.json)"
+          "Read(~/.git-credentials)"
+          "Read(~/.netrc)"
+          "Read(~/.npmrc)"
+          "Read(~/.ssh/**)"
+          "Read(~/Library/Keychains/**)"
+          "Read(~/Library/Preferences/.wrangler/**)"
+          "Read(~/Library/Preferences/netlify/**)"
+          # Tools that act online as me
+          "RemoteTrigger"
+          "mcp__Claude_Browser__browser_batch"
+          "mcp__Claude_Browser__computer"
+          "mcp__Claude_Browser__form_input"
+          "mcp__Claude_Browser__javascript_tool"
+          "mcp__claude-artifacts"
+          "mcp__claude-in-chrome"
+          "mcp__computer-use"
+          # Clear errors for the common cases; the sandbox is what enforces them
+          "Bash(gh * create *)"
+          "Bash(gh * merge *)"
+          "Bash(git push *)"
+          "Bash(npm publish *)"
+          "Bash(pnpm publish *)"
+          "Bash(security *)"
+        ];
+      };
+    }
+  );
+
+  # Merged into ~/.claude/settings.json instead of linked, so `claude plugin` and
+  # Rex can still write to it
+  pluginSettings = pkgs.writeText "claude-code-plugins.json" (
+    builtins.toJSON {
+      extraKnownMarketplaces = {
+        wind-down.source = {
+          source = "github";
+          repo = "trueberryless/wind-down";
+        };
+        googlechrome.source = {
+          source = "github";
+          repo = "GoogleChrome/modern-web-guidance";
+        };
+      };
+      enabledPlugins = {
+        "wind-down@wind-down" = true;
+        "modern-web-guidance@googlechrome" = true;
+      };
     }
   );
 in
 {
   system.activationScripts.postActivation.text = ''
-    echo "installing Claude Code managed settings..." >&2
-    install -d -m 755 "/Library/Application Support/ClaudeCode/managed-settings.d"
-    install -m 644 ${managedSettings} "/Library/Application Support/ClaudeCode/managed-settings.d/50-github-bot.json"
+    dir="/Library/Application Support/ClaudeCode/managed-settings.d"
+    install -d -m 755 "$dir"
+    rm -f "$dir/50-github-bot.json"
+    install -m 644 ${managedSettings} "$dir/50-local-only.json"
   '';
 
   home-manager.users.${username} =
     { lib, ... }:
     {
-      home.file.".claude/CLAUDE.md".source = ../dotfiles/claude/CLAUDE.md;
-      # Linked file by file so ~/.claude/rules itself stays writable
-      home.file.".claude/rules" = {
-        source = ../dotfiles/claude/rules;
-        recursive = true;
-      };
-      home.file.".claude/skills" = {
-        source = ../dotfiles/claude/skills;
-        recursive = true;
-      };
-
-      home.activation.claudeBotGh = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-        if [ -r "${botToken}" ]; then
-          token="$(tr -d '[:space:]' < "${botToken}")"
-          (
-            umask 077
-            mkdir -p "${botGhConfigDir}"
-            printf 'github.com:\n    git_protocol: https\n    users:\n        ${botName}:\n            oauth_token: %s\n    user: ${botName}\n    oauth_token: %s\n' \
-              "$token" "$token" > "${botGhConfigDir}/hosts.yml"
-          )
+      # dotfiles/claude is a private submodule, so it's linked from the checkout
+      # instead of going through the Nix store. Each rule and skill gets its own
+      # link, so other tools can still add skills next to them.
+      home.activation.claudeConfig = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+        src=${claudeConfig}
+        if [ -f "$src/CLAUDE.md" ]; then
+          ln -sfn "$src/CLAUDE.md" "$HOME/.claude/CLAUDE.md"
+          for dir in rules skills; do
+            mkdir -p "$HOME/.claude/$dir"
+            for link in "$HOME/.claude/$dir"/*; do
+              if [ -L "$link" ] && [ ! -e "$link" ]; then rm "$link"; fi
+            done
+            for entry in "$src/$dir"/*; do
+              target="$HOME/.claude/$dir/$(basename "$entry")"
+              if [ -d "$target" ] && [ ! -L "$target" ]; then
+                find "$target" -type l -lname '/nix/store/*' -delete
+                find "$target" -depth -type d -empty -delete
+              fi
+              ln -sfn "$entry" "$target"
+            done
+          done
         else
-          echo "claudeBotGh: ${botToken} missing, Claude Code's gh will not be authenticated" >&2
+          echo "claudeConfig: $src is empty, run git submodule update --init" >&2
         fi
+      '';
+
+      home.activation.claudeReadonlyGh = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+        mkdir -p ${readonlyGhConfig}
+        if [ -r ${readonlyToken} ]; then
+          printf 'github.com:\n    git_protocol: https\n    oauth_token: %s\n' \
+            "$(tr -d '[:space:]' < ${readonlyToken})" > ${readonlyGhConfig}/hosts.yml
+          chmod 600 ${readonlyGhConfig}/hosts.yml
+        else
+          rm -f ${readonlyGhConfig}/hosts.yml
+        fi
+      '';
+
+      home.activation.claudePlugins = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+        settings="$HOME/.claude/settings.json"
+        mkdir -p "$HOME/.claude"
+        [ -s "$settings" ] || echo '{}' > "$settings"
+        tmp="$(mktemp)"
+        ${lib.getExe pkgs.jq} --slurpfile p ${pluginSettings} '
+          .extraKnownMarketplaces = ((.extraKnownMarketplaces // {}) + $p[0].extraKnownMarketplaces)
+          | .enabledPlugins = ((.enabledPlugins // {}) + $p[0].enabledPlugins)
+        ' "$settings" > "$tmp" && mv "$tmp" "$settings"
       '';
     };
 }

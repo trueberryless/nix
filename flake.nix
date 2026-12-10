@@ -36,6 +36,7 @@
         ./modules/host-users.nix
         ./modules/launchd.nix
         ./modules/nix-core.nix
+        ./modules/signing.nix
         ./modules/system.nix
         ./modules/wallpapers.nix
         home-manager.darwinModules.home-manager

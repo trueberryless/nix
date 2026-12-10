@@ -10,7 +10,6 @@
         "flakes"
       ];
 
-      # substituers that will be considered before the official ones(https://cache.nixos.org)
       substituters = [
         "https://nix-community.cachix.org"
       ];
@@ -22,7 +21,6 @@
       auto-optimise-store = false;
     };
 
-    # do garbage collection weekly to keep disk usage low
     gc = {
       automatic = lib.mkDefault true;
       options = lib.mkDefault "--delete-older-than 7d";

@@ -3,124 +3,89 @@
 ![Built with Nix](./docs/built-with-nix-badge.svg)
 [![Netlify Status](https://api.netlify.com/api/v1/badges/43cc5d10-6e0d-4fb0-8664-91eceabe90ae/deploy-status)](https://app.netlify.com/projects/felix-nix/deploys)
 
-This is a project with my nix configuration for a MacBook (darwin).
+My macOS setup with [nix-darwin](https://github.com/nix-darwin/nix-darwin) and [home-manager](https://github.com/nix-community/home-manager): apps, system settings, shell, git and dev shells.
 
-## Installation
+## Set up a new Mac
 
-Download Nix with Determinate Systems and decline the `--determinate` option with "no" (you will be prompted):
+Install Nix and Homebrew. Answer "no" when the Nix installer offers `--determinate`.
 
 ```bash
 curl -fsSL https://install.determinate.systems/nix | sh -s -- install
 ```
 
-Install homebrew separately with this command:
-
 ```bash
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
 ```
 
-Since git is configured with this repo, I recommend that you just download the ZIP of the repo and unpack locally, save it to `~/.config/nix/` and execute:
+Clone this repo to `~/.config/nix` and apply it once:
 
 ```bash
-sudo nix run nix-darwin --extra-experimental-features nix-command --extra-experimental-features flakes -- switch --flake ~/.config/nix#shai-hulud
+git clone https://github.com/trueberryless/nix ~/.config/nix
 ```
-
-After that command, `nix-darwin` is installed and you can run this command to rebuild your config:
 
 ```bash
-sudo darwin-rebuild switch --flake ~/.config/nix
+sudo nix run nix-darwin --extra-experimental-features 'nix-command flakes' -- switch --flake ~/.config/nix#shai-hulud
 ```
 
-Afterwards, this alias will be available to rebuild your config:
+Then finish the parts that hold secrets or need a click in System Settings:
 
-```bash
-nix-switch
-```
-
-### Manual configs
-
-After applying the config, make sure to finish the setup manually:
-
-### SSH Keys
-
-Create the SSH keys for [GitHub](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/generating-a-new-ssh-key-and-adding-it-to-the-ssh-agent) and [Tangled](https://docs.tangled.org/quick-start-guide):
-
-- `~/.ssh/github.pub` (and its private key)
-- `~/.ssh/tangled.pub` (and its private key)
-
-### GitHub CLI Authentication
-
-Login to `gh`, so the `git-ucommit` script is authenticated:
-
-```bash
-gh auth login
-```
-
-### GitHub bot (Claude Code)
-
-Claude Code runs every `git` and `gh` command as `trueberryless-bot`, in any
-directory, while your own terminal stays `trueberryless`. Set it up once:
-
-1. Create the bot SSH key and add its **public** key to the bot account as a **Signing key**:
+1. Create SSH keys for logging in to [GitHub](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/generating-a-new-ssh-key-and-adding-it-to-the-ssh-agent) and [Tangled](https://tangled.org/docs/quick-start/) at `~/.ssh/github` and `~/.ssh/tangled`.
+2. Create one more key, `~/.ssh/signing`, for signing commits. Add it to GitHub as a _Signing key_ only, never as an _Authentication key_, and to Tangled with only the `sign` usage. Then log out and back in, so the signing agent loads it.
 
    ```bash
-   ssh-keygen -t ed25519 -C 'trueberryless-bot@users.noreply.github.com' -f ~/.ssh/github-bot
+   ssh-keygen -t ed25519 -C signing -f ~/.ssh/signing
    ```
 
-2. Create a classic PAT with the `repo` and `workflow` scopes on the bot account, then:
+3. Run `gh auth login`, then fetch the `dotfiles/claude` submodule and switch again:
 
    ```bash
-   mkdir -p -m 700 ~/.config/github-bot
-   printf '%s\n' 'YOUR_BOT_PAT' > ~/.config/github-bot/token
-   chmod 600 ~/.config/github-bot/token
+   git -C ~/.config/nix submodule update --init && nix-switch
    ```
 
-[`modules/claude-code.nix`](/modules/claude-code.nix) installs Claude Code managed
-settings (`/Library/Application Support/ClaudeCode/managed-settings.d/50-github-bot.json`)
-whose `env` block sets:
+4. Put machine-specific git settings in `~/.gitconfig.local`. The shared config includes it, and it never gets committed.
+5. In _System Settings > Privacy & Security_, allow `randwall` to control Finder and System Events (_Automation_), give `Tinycast` and `ClipBook` _Accessibility_, and give `iTerm2` _Full Disk Access_.
 
-- `GIT_CONFIG_*`: bot name, email and signing key, plus a GitHub credential helper
-  that reads the bot token and rewrites SSH GitHub remotes to HTTPS. This is git's
-  highest-priority config scope, so it overrides `~/.gitconfig` and repo-local config.
-- `GH_CONFIG_DIR=~/.config/github-bot/gh`: a bot-only `gh` config whose `hosts.yml`
-  is regenerated from the token on every switch (rerun `nix-switch` after rotating it).
+## Everyday use
 
-It also links [`dotfiles/claude/CLAUDE.md`](/dotfiles/claude/CLAUDE.md) to
-`~/.claude/CLAUDE.md` and every file in [`dotfiles/claude/rules`](/dotfiles/claude/rules)
-into `~/.claude/rules/`, including the path-scoped code style rules in
-`rules/code-style/` that load only when Claude reads matching files, and every
-file in [`dotfiles/claude/skills`](/dotfiles/claude/skills) into `~/.claude/skills/`
-(e.g. the `starlight-plugin-modernization` skill). Claude pushes directly to repos where the bot is a
-collaborator and otherwise forks as the bot and opens the PR from the fork.
-Check it from a Claude Code session with `gh api user --jq .login`.
+| Command | What it does |
+| --- | --- |
+| `nix-switch` | Applies the config. It runs `sudo` itself. |
+| `nix-update` | Updates the flake inputs in `flake.lock`. |
+| `nix-gc` | Deletes old generations. |
+| `dev-node`, `dev-node24`, `dev-go`, `dev-python` | Opens a shell with that toolchain, or runs one command with `-c '...'`. |
+| `git prune-local` | Deletes local branches whose remote branch is gone. |
 
-### macOS Privacy
+## What's where
 
-Navigate to _System Settings > Privacy & Security_ and grant the following:
+| Path | Contents |
+| --- | --- |
+| [`flake.nix`](./flake.nix) | Inputs, hostname and the list of modules |
+| [`modules/apps.nix`](./modules/apps.nix) | Apps and CLI tools from nixpkgs |
+| [`modules/homebrew.nix`](./modules/homebrew.nix) | Apps from Homebrew, mostly GUI apps that nixpkgs lacks |
+| [`modules/system.nix`](./modules/system.nix) | macOS settings: Finder, Dock, keyboard, trackpad |
+| [`modules/home-manager.nix`](./modules/home-manager.nix) | Dotfiles linked into the home folder |
+| [`modules/shells`](./modules/shells) | The `dev-*` shells |
+| [`modules/signing.nix`](./modules/signing.nix) | An `ssh-agent` that only signs commits |
+| [`modules/claude-code.nix`](./modules/claude-code.nix) | Claude Code's sandbox, so it can't change anything online |
+| `dotfiles/claude` | Claude Code instructions, rules and skills, as a submodule |
+| [`dotfiles`](./dotfiles) | zsh, aliases, prompt, git and jj config |
 
-- _Automation_: `randwall` needs to control `Finder` and `System Events`.
-- _Accessibility_: `Raycast` and `ClipBook`
-- _Full Disk Access_: `iTerm2` to prevent permission errors when managing dots in `~/.local` or `~/Library`.
+To change something, look up the option first:
+
+- [nix-darwin options](https://nix-darwin.github.io/nix-darwin/manual/) for everything under `system`, `homebrew` and `launchd`
+- [home-manager options](https://nix-community.github.io/home-manager/options.xhtml) for everything under `home`
+- [macOS defaults](https://macos-defaults.com/) for what a `defaults` key does, before adding it to `CustomUserPreferences`
+- [NixOS Search](https://search.nixos.org/packages) for packages, and [Homebrew Formulae](https://formulae.brew.sh/) for casks
 
 ## Troubleshooting
 
-### dotfiles
-
-If your home-manager configuration files are not getting applied, the issue could be some messed up permissions of your `.local` folder, check them with:
+If home-manager files stop updating, check that `~/.local` belongs to you and not to root:
 
 ```bash
-ls -ld ~/.local
+sudo chown -R "$(whoami)":staff ~/.local
 ```
 
-If those are not owned by **you** but maybe **root** instead, change the permissions and run the rebuild again:
-
-```bash
-sudo chown -R trueberryless:staff ~/.local
-```
-
-### alias
-
-Be careful which user runs commands and which config file these users will use to get available aliases. The `nix-switch` alias [in this repo](/dotfiles/shell/alias#L1) includes the `sudo` elevation inherently. You do not need to prepend `sudo` to it. If you switch to the root user entirely, you will lose access to these aliases as the root user uses a different `.zshrc` file and does not load your user's `~/.alias` file managed by `home-manager`.
+Don't run `nix-switch` as root. Root doesn't load `~/.alias`, so the alias doesn't exist there.
 
 ## Resources
 
@@ -140,7 +105,6 @@ I want to express my heartfelt gratitude to everyone who contributes to the Nix 
 - [Nix Darwin Kickstarter][nix-darwin-kickstarter] - [Ryan Yin][ryan4yin]
 - [Homebrew][homebrew]
 - [Zero to Nix][zero-to-nix]
-
 
 [this-cute-world]: https://nixos-and-flakes.thiscute.world/
 [davi-home-manager]: https://davi.sh/blog/2024/02/nix-home-manager/

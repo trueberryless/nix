@@ -1,0 +1,3 @@
+[submodule "dotfiles/claude"]
+	path = dotfiles/claude
+	url = https://github.com/trueberryless/claude.git

@@ -7,4 +7,7 @@ email = "did:plc:pbjvqaziagcyv2vqodldn5op"
 [signing]
 behavior = "own"
 backend = "ssh"
-key = "~/.ssh/tangled.pub"
+key = "~/.config/git/signing.pub"
+
+[signing.backends.ssh]
+program = "git-ssh-sign"

@@ -1,2 +1,0 @@
-[core]
-  sshCommand = ssh -i ~/.ssh/tuwien-pp -o IdentitiesOnly=yes

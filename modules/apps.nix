@@ -1,13 +1,5 @@
 { pkgs, ... }:
-let
-  devShellPaths = [
-    ./shells/go.nix
-    ./shells/node.nix
-    ./shells/node24.nix
-    ./shells/python.nix
-  ];
-  devShells = map (path: pkgs.callPackage path { }) devShellPaths;
-in {
+{
   environment.systemPackages =
     (with pkgs; [
       aldente
@@ -35,9 +27,7 @@ in {
       tree
       zoxide
     ])
-    ++ devShells;
+    ++ pkgs.callPackage ./shells { };
 
-  nixpkgs.config = {
-    allowUnfree = true;
-  };
+  nixpkgs.config.allowUnfree = true;
 }

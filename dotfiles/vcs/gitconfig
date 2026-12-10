@@ -1,7 +1,7 @@
 [user]
   name = Felix Schneider
   email = 99918022+trueberryless@users.noreply.github.com
-  signingkey = ~/.ssh/github.pub
+  signingkey = ~/.config/git/signing.pub
 
 [init]
   defaultBranch = main
@@ -18,14 +18,18 @@
 [gpg]
   format = ssh
 
+[gpg "ssh"]
+  program = git-ssh-sign
+
 [core]
   excludesFile = ~/.gitignore
 
 [includeIf "hasconfig:remote.*.url:git@tangled.org:**"]
   path = ~/.gitconfig-tangled
 
-[includeIf "gitdir:~/tuwien/pp/"]
-  path = ~/.gitconfig-tuwien-pp
+# Machine-local settings that stay out of this repo
+[include]
+  path = ~/.gitconfig.local
 
 [alias]
   prune-local = "!git fetch -p && git branch -vv | awk '/: gone]/ {print $1}' | grep -v '^\\*' | xargs -r git branch -D"
