@@ -1,7 +1,6 @@
 # nix
 
 ![Built with Nix](./docs/built-with-nix-badge.svg)
-[![Netlify Status](https://api.netlify.com/api/v1/badges/43cc5d10-6e0d-4fb0-8664-91eceabe90ae/deploy-status)](https://app.netlify.com/projects/felix-nix/deploys)
 
 My macOS setup with [nix-darwin](https://github.com/nix-darwin/nix-darwin) and [home-manager](https://github.com/nix-community/home-manager): apps, system settings, shell, git and dev shells.
 
