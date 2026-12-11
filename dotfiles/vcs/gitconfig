@@ -24,7 +24,7 @@
 [core]
   excludesFile = ~/.gitignore
 
-[includeIf "hasconfig:remote.*.url:git@tangled.org:**"]
+[includeIf "hasconfig:remote.*.url:git@tangled.org:*/**"]
   path = ~/.gitconfig-tangled
 
 # Machine-local settings that stay out of this repo
