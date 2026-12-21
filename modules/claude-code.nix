@@ -80,6 +80,7 @@ let
         failIfUnavailable = true;
         allowUnsandboxedCommands = false;
         autoAllowBashIfSandboxed = true;
+        excludedCommands = [ "dev-node24 -c 'pnpm test:e2e'" ];
 
         credentials = {
           files = map (path: { inherit path; mode = "deny"; }) credentialFiles;
