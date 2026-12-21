@@ -12,6 +12,9 @@
 [pull]
   rebase = true
 
+[fetch]
+  prune = true
+
 [commit]
   gpgsign = true
 
