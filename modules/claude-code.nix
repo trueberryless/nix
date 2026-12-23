@@ -80,7 +80,10 @@ let
         failIfUnavailable = true;
         allowUnsandboxedCommands = false;
         autoAllowBashIfSandboxed = true;
-        excludedCommands = [ "dev-node24 -c 'pnpm test:e2e'" ];
+        excludedCommands = lib.concatMap (shell: [
+          "${shell} -c 'pnpm test:e2e'"
+          "${shell} -c 'pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile'"
+        ]) [ "dev-node" "dev-node24" ];
 
         credentials = {
           files = map (path: { inherit path; mode = "deny"; }) credentialFiles;
@@ -88,6 +91,9 @@ let
         };
 
         filesystem.allowWrite = [
+          "/private/tmp/pnpm-dir-locks-501"
+          "/private/tmp/pnpm-modules-swaps-501"
+          "/private/tmp/pnpm-store-operation-locks-501"
           "~/.bun"
           "~/.cache"
           "~/.config/nix"
